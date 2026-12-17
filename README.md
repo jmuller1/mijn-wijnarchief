@@ -1,4 +1,4 @@
-# Mijn wijnarchief — versie 1.0
+# Mijn wijnarchief — versie 1.1
 
 Persoonlijk wijnarchief als PWA; geen accounts, backend, tracking of externe libraries.
 
@@ -16,6 +16,12 @@ Persoonlijk wijnarchief als PWA; geen accounts, backend, tracking of externe lib
 - Filter op type, favorieten of opnieuw kopen. Zoek op naam, druif, land, regio of notities.
 - Persoonlijke gegevens staan in IndexedDB op het apparaat, niet op GitHub. Er is geen synchronisatie.
 - Instellingen toont gebruikte fotoruimte, laatste export en status van persistente opslag.
+
+## Voorraad (v1.1)
+Vul per wijn optioneel het aantal flessen in of gebruik de + en − knoppen op het overzicht of in de detailweergave. Bij bestaande wijnen is de voorraad onbekend tot je deze invult; onbekende aantallen worden niet bij het totaal geteld. Een plus bij onbekend start op één fles. Bij nul blijft de wijn in het archief; het filter Op voorraad toont alleen wijnen met minimaal één fles. De kop toont het aantal bekende flessen, het aantal verschillende wijnen op voorraad en het aantal met onbekende voorraad. De voorraad wordt ook geëxporteerd en geïmporteerd in de ZIP-back-up.
+
+## Updaten van v1.0
+Maak eerst een back-up. Upload de nieuwe bestanden naar dezelfde repository en hetzelfde pad. Sluit en heropen de PWA met internet (eventueel nogmaals nadat de service worker is vernieuwd). De database blijft dezelfde; verwijder geen browser-/websitegegevens. Controleer in Instellingen of versie 1.1 wordt getoond.
 
 ## Back-up
 **Instellingen → Back-up exporteren** levert een ZIP met wijnen.json en fotos/ met de opgeslagen (verkleinde) afbeeldingen. Bewaar dit bestand veilig, bijvoorbeeld op je Synology. De datum in de app is de datum waarop de export is klaargezet, niet een bevestiging dat je het bestand ook buiten de telefoon hebt opgeslagen.
