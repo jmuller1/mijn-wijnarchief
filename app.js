@@ -57,20 +57,42 @@ $('export').onclick=exportArchive;$('noticeBackup').onclick=()=>{$('prefs').show
 function validWine(m,files){if(!m||typeof m.id!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(m.id)||typeof m.name!=='string'||!m.name.trim())throw Error('Een wijn in de back-up is ongeldig.');const w={id:m.id,name:m.name.trim().slice(0,160)};for(const f of ['grape','country','region','shop','notes','purchased']){if(m[f]!==undefined&&typeof m[f]!=='string')throw Error('Ongeldig veld: '+f);w[f]=(m[f]||'').slice(0,f==='notes'?5000:180)}w.type=types.slice(1,7).includes(m.type)?m.type:'';w.year=m.year===null||m.year===undefined?null:Number(m.year);w.price=m.price===null||m.price===undefined?null:Number(m.price);if(w.year!==null&&(!Number.isInteger(w.year)||w.year<1900||w.year>2100)||w.price!==null&&(!Number.isFinite(w.price)||w.price<0||w.price>1000000))throw Error('Ongeldige jaargang of prijs.');if(w.purchased&&!/^\d{4}-\d{2}-\d{2}$/.test(w.purchased))w.purchased='';w.rating=Number.isInteger(m.rating)&&m.rating>=0&&m.rating<=5?m.rating:0;w.favorite=!!m.favorite;w.again=!!m.again;w.stock=parseStock(m.stock);w.barcode=cleanBarcode(m.barcode||'');w.created=Number.isFinite(m.created)?m.created:Date.now();w.updated=Number.isFinite(m.updated)?m.updated:w.created;w.photo=null;if(m.photoPath){if(typeof m.photoPath!=='string'||!/^fotos\/[a-zA-Z0-9_-]+\.(webp|jpg|png)$/.test(m.photoPath)||!files.has(m.photoPath)||!['image/webp','image/jpeg','image/png'].includes(m.photoType))throw Error('Een foto ontbreekt of is ongeldig.');const raw=files.get(m.photoPath);if(raw.length>10*1024*1024||!raw.length)throw Error('Ongeldige fotogrootte.');w.photo=new Blob([raw],{type:m.photoType})}return w}
 $('backupFile').onchange=async ev=>{const file=ev.target.files[0];ev.target.value='';if(!file||busy||!canEdit())return;setBusy(true);backupStatus('Back-up wordt gecontroleerd…');try{const files=await WineZip.unpack(file);if(!files.has('wijnen.json'))throw Error('Geen wijnen.json in de ZIP.');const data=JSON.parse(new TextDecoder().decode(files.get('wijnen.json')));if(data.app!=='mijn-wijnarchief'||data.version!==1||!Array.isArray(data.wines)||data.wines.length>10000)throw Error('Dit is geen geldige wijnarchief-back-up.');const list=data.wines.map(w=>validWine(w,files)),ids=new Set();for(const w of list){if(ids.has(w.id))throw Error('Dubbele wijn-ID in back-up.');ids.add(w.id);if(w.photo)await imageFromBlob(w.photo)}const known=new Set((await read()).map(w=>w.id));const fresh=list.filter(w=>!known.has(w.id));const same=list.length-fresh.length;if(!confirm(fresh.length+' nieuwe wijn(en) importeren? '+same+' bestaande wijn(en) blijven ongewijzigd.')){backupStatus('Import geannuleerd.');return}if(Shared.enabled)await Shared.createMany(fresh);else await tx('wines','readwrite',s=>{for(const w of fresh)s.put(w)});await refresh();backupStatus(fresh.length+" wijn(en) geïmporteerd inclusief foto's.");toast('Import voltooid')}catch(err){backupStatus(err.message);toast('Import mislukt; bestaande wijnen blijven behouden.')}finally{setBusy(false)}};
 async function persistence(ask=false){try{let granted=await navigator.storage?.persisted?.();if(ask&&!granted)granted=await navigator.storage?.persist?.();$('persistence').textContent=granted?'Toegekend':'Niet toegekend'}catch(err){$('persistence').textContent='Niet beschikbaar'}}
-$('settings').onclick=()=>{$('prefs').showModal();persistence(true)};
+$('settings').onclick=()=>{applyAccess();$('prefs').showModal();persistence(true)};
 window.addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();installPrompt=ev;$('install').hidden=false});$('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}};
 async function init(){renderFilters();try{db=await openDB();lastBackup=await getMeta('lastBackup');layout=await getMeta('layout')==='list'?'list':'grid';await Shared.start();await refresh();await persistence(true)}catch(err){$('offline').textContent='Opslag niet beschikbaar';toast('Lokale database kon niet worden geopend.')}if('serviceWorker'in navigator){try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;$('offline').textContent='Offline beschikbaar'}catch(err){$('offline').textContent='Offline-installatie niet beschikbaar'}}}
 function applyAccess(){
  $('sharedBar').hidden=!Shared.enabled;$('sharedSettings').hidden=!Shared.enabled;
+ const mayShare=Shared.enabled&&canEdit();$('sharePanel').hidden=!mayShare;
+ if(!mayShare){$('shareQRContent').hidden=true;$('showShareQR').textContent='QR-code tonen';$('showShareQR').setAttribute('aria-expanded','false')}
  $('backupPanel').hidden=!canEdit();$('add').hidden=!canEdit();$('emptyAdd').hidden=!canEdit();
  document.body.classList.toggle('reader',!canEdit());
  $('privacyText').textContent=Shared.enabled?'De wijngegevens en foto’s zijn openbaar leesbaar via de server. Deze telefoon bewaart een lokale kopie voor offline gebruik.':'De gegevens staan alleen op dit apparaat. Wis geen websitegegevens zonder back-up.';
 }
-$('accessButton').onclick=()=>{$('prefs').showModal();Shared.paint()};
+$('accessButton').onclick=()=>{applyAccess();$('prefs').showModal();Shared.paint()};
 $('loginForm').onsubmit=async ev=>{ev.preventDefault();const button=ev.target.querySelector('button');button.disabled=true;$('authMessage').textContent='Controleren…';try{await Shared.login($('adminCode').value);$('authMessage').textContent='Beheer ontgrendeld.'}catch(err){$('authMessage').textContent=err.message}finally{$('adminCode').value='';button.disabled=false}};
 $('logout').onclick=async()=>{try{await Shared.logout();$('authMessage').textContent='Uitgelogd.'}catch(err){$('authMessage').textContent=err.message}};
 $('syncNow').onclick=()=>Shared.sync();
 $('downloadConflicts').onclick=()=>Shared.downloadConflicts();$('clearConflicts').onclick=()=>Shared.clearConflicts();
+function shareUrl(){return new URL(scope+'/',location.origin).href}
+function drawShareQR(url){
+ const q=new QRCodeLocal(-1,QRErrorCorrectLevel.M);
+ q.addData(Array.from(new TextEncoder().encode(url),b=>String.fromCharCode(b)).join(''));q.make();
+ const n=q.getModuleCount(),padding=4,scale=8,canvas=$('shareQR');
+ canvas.width=canvas.height=(n+2*padding)*scale;
+ const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#000';
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(q.isDark(y,x))ctx.fillRect((x+padding)*scale,(y+padding)*scale,scale,scale)
+}
+$('showShareQR').onclick=()=>{
+ if(!Shared.enabled||!canEdit()){applyAccess();return}
+ const show=$('shareQRContent').hidden;
+ if(show){try{const url=shareUrl();$('shareLink').value=url;drawShareQR(url);$('shareMessage').textContent=''}catch(err){toast('QR-code genereren mislukt.');return}}
+ $('shareQRContent').hidden=!show;$('showShareQR').textContent=show?'QR-code verbergen':'QR-code tonen';$('showShareQR').setAttribute('aria-expanded',String(show))
+};
+$('copyShareLink').onclick=async()=>{
+ if(!Shared.enabled||!canEdit()){applyAccess();return}
+ try{await navigator.clipboard.writeText(shareUrl());$('shareMessage').textContent='Link gekopieerd.'}
+ catch(err){$('shareLink').focus();$('shareLink').select();$('shareMessage').textContent='Selecteer Kopiëren om de link te delen.'}
+};
 function cleanBarcode(s){const v=WineBarcode.normalize(String(s||'').trim());if(v&&!/^[A-Za-z0-9 ._+/:-]{1,80}$/.test(v))throw Error('Barcode bevat ongeldige tekens.');return v}
 let scanMode='search',stream=null,scanGeneration=0;
 function stopScan(){scanGeneration++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('scanVideo').srcObject=null}
