@@ -79,7 +79,7 @@ const Shared=(()=>{
  }
  async function login(password){await exclusive(async()=>{await load();const res=await request('/login',{password});state.token=res.token;state.expires=res.expires;await save()});await redraw();void sync()}
  async function logout(){await exclusive(async()=>{await load();if(state.queue.length)throw Error('Synchroniseer eerst de openstaande wijzigingen.');if(state.token)await request('/logout',{},state.token);state.token=null;state.expires=0;await save()});await redraw()}
- async function start(){if(!enabled)return;await load();paint();window.addEventListener('online',sync);window.addEventListener('focus',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(()=>{if(!document.hidden)sync()},15000);void sync()}
+ async function start(){if(!enabled)return;await load();paint();window.addEventListener('online',sync);window.addEventListener('focus',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(()=>{if(!document.hidden)sync()},60000);void sync()}
  function downloadConflicts(){const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify(state.conflicts,null,2)],{type:'application/json'}));a.href=url;a.download='wijnarchief-geweigerde-mutaties.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
  async function clearConflicts(){if(!confirm('Geweigerde wijzigingen wissen? Download ze zo nodig eerst.'))return;await exclusive(async()=>{await load();state.conflicts=[];await save()});paint()}
  return {api,enabled,allowed,read,write,createMany,delta,remove,sync,start,login,logout,paint,downloadConflicts,clearConflicts};
