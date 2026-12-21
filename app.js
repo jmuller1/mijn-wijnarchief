@@ -1,5 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
+const APP_VERSION='2.0.10'; // Houd gelijk aan de cacheversie in sw.js.
 const wineTypes=['Rood','Wit','Wit (zoet)','Rosé','Mousserend wit','Mousserend rosé','Mousserend rood','Orange wijn','Dessertwijn','Versterkte wijn','Alcoholvrij','Overig'];
 const typeLabel=t=>t==='Wit'?'Wit (droog)':t;
 const flagFilters=['Favorieten','Opnieuw kopen','Op voorraad'];
@@ -136,7 +137,7 @@ async function openLabelCamera(){
   if(g!==labelCameraGeneration||!$('labelCamera').open){media.getTracks().forEach(t=>t.stop());return}
   labelStream=media;$('labelVideo').srcObject=media;await $('labelVideo').play();
   if(g!==labelCameraGeneration)return;$('labelCameraStatus').textContent='Houd het etiket goed in beeld.';cameraReady();
- }catch(err){if(g===labelCameraGeneration){stopLabelCamera();$('labelCameraStatus').textContent='Camera niet beschikbaar. Gebruik de camera-app of kies een foto.'}}
+ }catch(err){if(g===labelCameraGeneration){stopLabelCamera();$('labelCameraStatus').textContent='Camera niet beschikbaar. Sluit dit venster en gebruik Foto kiezen.'}}
 }
 async function labelBlob(video){
  const s=Math.min(1,1200/Math.max(video.videoWidth,video.videoHeight)),c=document.createElement('canvas');
@@ -156,9 +157,8 @@ $('captureLabel').onclick=async()=>{
 $('labelCamera').addEventListener('close',()=>{if(!$('labelCamera').open)stopLabelCamera()});
 $('closeLabelCamera').onclick=closeLabelCamera;
 $('takePhoto').onclick=openLabelCamera;
-$('nativePhoto').onclick=()=>{closeLabelCamera();void persistDraft();$('cameraInput').click()};
 $('pickPhoto').onclick=()=>{if(editorSaving)return;void persistDraft();$('fileInput').click()};
-for(const id of ['cameraInput','fileInput'])$(id).onchange=async ev=>{
+$('fileInput').onchange=async ev=>{
  const file=ev.target.files[0];ev.target.value='';if(!file)return;
  if(!$('editor').open){await draftReady;if(editorDraft&&canEdit())openEditor(null,editorDraft)}
  if(!$('editor').open)return;
@@ -201,7 +201,7 @@ $('backupFile').onchange=async ev=>{const file=ev.target.files[0];ev.target.valu
 async function persistence(ask=false){try{let granted=await navigator.storage?.persisted?.();if(ask&&!granted)granted=await navigator.storage?.persist?.();$('persistence').textContent=granted?'Toegekend':'Niet toegekend'}catch(err){$('persistence').textContent='Niet beschikbaar'}}
 $('settings').onclick=()=>{applyAccess();$('prefs').showModal();persistence(true)};
 window.addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();installPrompt=ev;$('install').hidden=false});$('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}};
-async function init(){renderFilters();try{db=await openDB();lastBackup=await getMeta('lastBackup');layout=await getMeta('layout')==='list'?'list':'grid';await Shared.start();await refresh();await restoreDraft();await persistence(true)}catch(err){$('offline').textContent='Opslag niet beschikbaar';toast('Lokale database kon niet worden geopend.')}finally{resolveDraftReady()}if('serviceWorker'in navigator){try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;$('offline').textContent='Offline beschikbaar'}catch(err){$('offline').textContent='Offline-installatie niet beschikbaar'}}}
+async function init(){$('appVersion').textContent='Versie '+APP_VERSION;renderFilters();try{db=await openDB();lastBackup=await getMeta('lastBackup');layout=await getMeta('layout')==='list'?'list':'grid';await Shared.start();await refresh();await restoreDraft();await persistence(true)}catch(err){$('offline').textContent='Opslag niet beschikbaar';toast('Lokale database kon niet worden geopend.')}finally{resolveDraftReady()}if('serviceWorker'in navigator){try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;$('offline').textContent='Offline beschikbaar'}catch(err){$('offline').textContent='Offline-installatie niet beschikbaar'}}}
 function applyAccess(){
  $('sharedBar').hidden=!Shared.enabled;$('sharedSettings').hidden=!Shared.enabled;
  const mayShare=Shared.enabled&&canEdit();$('sharePanel').hidden=!mayShare;
