@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const APP_VERSION='2.0.15'; // Houd gelijk aan de cacheversie in sw.js.
+const APP_VERSION='2.0.16'; // Houd gelijk aan de cacheversie in sw.js.
 const wineTypes=['Rood','Wit','Wit (zoet)','Rosé','Mousserend wit','Mousserend rosé','Mousserend rood','Orange wijn','Dessertwijn','Versterkte wijn','Alcoholvrij','Overig'];
 const typeLabel=t=>t==='Wit'?'Wit (droog)':t;
 const flagFilters=['Wijnkast','Opnieuw kopen','Op voorraad','Niet op voorraad'];
@@ -256,6 +256,17 @@ $('editor').addEventListener('close',()=>{
  if(editorDraft)void persistDraft(false);
  closeLabelCamera();photoTask++;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;photo=null;updateDraftButton();
 });
+function vivinoUrl(w){
+ // Do not share private notes, purchase price, stock or authentication data.
+ const name=String(w.name||'').trim().replace(/\s+/g,' ');
+ const year=String(w.year??'');
+ const query=[name,/^\d{4}$/.test(year)&&!name.split(/\D+/).includes(year)?year:''].filter(Boolean).join(' ');
+ // The public catalogue search also includes wines that are not for sale.
+ const url=new URL('https://www.vivino.com/en/explore');
+ url.searchParams.set('include_non_buyable_wines','true');
+ url.searchParams.set('search_term',query);
+ return url.href;
+}
 function renderDetail(){
  const w=wines.find(x=>x.id===viewing);if(!w)return;const editable=canEdit(),p=$('detailPhoto'),key=photoKey(w);
  if(!detailPhotoState||detailPhotoState.id!==w.id||detailPhotoState.key!==key){
@@ -271,6 +282,7 @@ function renderDetail(){
   const dl=e('dl','detail-table');for(const [label,val] of [['Druivensoort',w.grape],['Land',w.country],['Regio',w.region],['Prijs',editable&&w.price!=null?money(w.price):''],['Winkel',w.shop],['Aankoopdatum',w.purchased?fmtDate(w.purchased+'T12:00:00'):''],['Barcode',w.barcode||'']])if(val!==''){dl.append(e('dt','',label),e('dd','',val))}
   d.append(dl);if(w.notes)d.append(e('h3','','Smaaknotities'),e('p','detail-notes',w.notes));
  }
+ setAttr($('detailVivino'),'href',vivinoUrl(w));
  const cellar=$('detailFavorite');setText(cellar,w.favorite?'✓ In wijnkast':'In wijnkast');cellar.classList.toggle('selected',w.favorite);setAttr(cellar,'aria-pressed',!!w.favorite);
  setText($('detailAgain'),w.again?'✓ Opnieuw kopen':'Opnieuw kopen');$('detailAgain').classList.toggle('selected',w.again);
  const ds=$('detailStock'),control=ds.querySelector('.stock-control'),readLabel=ds.querySelector('.stock-read');

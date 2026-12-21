@@ -6,6 +6,7 @@
 .stock-step{height:40px;min-width:40px;border-radius:10px;font-size:23px;background:white;border:1px solid var(--border);color:var(--wine);font-weight:650;line-height:1}
 .stock-value{text-align:center;font-size:13px;font-weight:700;color:var(--dark);overflow-wrap:anywhere}
 .stock-value.unknown{font-weight:500;color:var(--muted)}
+.vivino-link{display:flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
 #detailStock h3{margin:18px 0 7px;font-size:17px}
 #detailStock .stock-control{border:1px solid var(--border);border-radius:11px;padding:10px 12px}
 #detailStock .stock-value{font-size:16px}
