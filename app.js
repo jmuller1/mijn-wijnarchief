@@ -1,9 +1,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const APP_VERSION='2.0.13'; // Houd gelijk aan de cacheversie in sw.js.
+const APP_VERSION='2.0.14'; // Houd gelijk aan de cacheversie in sw.js.
 const wineTypes=['Rood','Wit','Wit (zoet)','Rosé','Mousserend wit','Mousserend rosé','Mousserend rood','Orange wijn','Dessertwijn','Versterkte wijn','Alcoholvrij','Overig'];
 const typeLabel=t=>t==='Wit'?'Wit (droog)':t;
-const flagFilters=['Wijnkast','Opnieuw kopen','Op voorraad'];
+const flagFilters=['Wijnkast','Opnieuw kopen','Op voorraad','Niet op voorraad'];
 const fields=['name','type','year','grape','country','region','price','shop','purchased','notes','stock','barcode'];
 const scope=location.pathname.replace(/index\.html$/,'').replace(/\/$/,'');
 let editorOriginal=null, exactBarcode=null, editorDraft=null, draftTimer=null, editorSaving=false;
@@ -16,8 +16,11 @@ let detailPhotoState=null,detailContentKey=null;
 const stockOf=w=>Number.isSafeInteger(w.stock)&&w.stock>=0&&w.stock<=99999?w.stock:null;
 const stockTotal=list=>list.reduce((s,w)=>s+(stockOf(w)??0),0);
 function resultLabel(list){
+ const count=list.length+' '+(list.length===1?'wijn':'wijnen');
+ // Wijnkast tracks which wines are present, never the number of bottles there.
+ if(activeFilters.has('Wijnkast'))return count;
  const bottles=stockTotal(list),unknown=list.filter(w=>stockOf(w)===null).length;
- return list.length+' '+(list.length===1?'wijn':'wijnen')+' · '+bottles+' '+(bottles===1?'fles':'flessen')+(unknown?' · voorraad onbekend: '+unknown:'');
+ return count+' · '+bottles+' '+(bottles===1?'fles':'flessen')+(unknown?' · voorraad onbekend: '+unknown:'');
 }
 const stockLabel=w=>stockOf(w)===null?'Voorraad onbekend':stockOf(w)===1?'1 fles':stockOf(w)+' flessen';
 function parseStock(value){if(value===''||value===null||value===undefined)return null;const n=typeof value==='number'?value:Number(value);if(!Number.isSafeInteger(n)||n<0||n>99999||typeof value==='boolean'||(typeof value==='string'&&!/^\d+$/.test(value)))throw Error('Voorraad moet een geheel aantal zijn tussen 0 en 99999.');return n}
@@ -31,13 +34,13 @@ function tx(store,mode,fn){return new Promise((res,rej)=>{const t=db.transaction
 const read=()=>Shared.enabled?Promise.resolve(Shared.read()):tx('wines','readonly',s=>s.getAll()),write=(w,original)=>Shared.enabled?Shared.write(w,original):tx('wines','readwrite',s=>s.put(w)),remove=w=>Shared.enabled?Shared.remove(w):tx('wines','readwrite',s=>s.delete(w.id));
 const getMeta=k=>tx('meta','readonly',s=>s.get(k)),setMeta=(k,v)=>tx('meta','readwrite',s=>s.put(v,k));
 function normalizeSearch(s){return String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()}
-function filterWines(){const q=normalizeSearch($('search').value.trim());shown=wines.filter(w=>{const selectedTypes=wineTypes.filter(t=>activeFilters.has(t));const matchesType=!selectedTypes.length||selectedTypes.includes(w.type);const matchesFlags=(!activeFilters.has('Wijnkast')||w.favorite)&&(!activeFilters.has('Opnieuw kopen')||w.again)&&(!activeFilters.has('Op voorraad')||stockOf(w)>0);return matchesType&&matchesFlags&&(exactBarcode!==null?WineBarcode.normalize(w.barcode||'')===exactBarcode:normalizeSearch([w.name,w.grape,w.country,w.region,w.shop,w.year,w.notes,w.type,typeLabel(w.type),w.type==='Wit'?'wit droog':'',w.barcode].join(' ')).includes(q))});const sort=$('sort').value;shown.sort((a,b)=>{if(sort==='name')return a.name.localeCompare(b.name,'nl');if(sort==='rating')return b.rating-a.rating||a.name.localeCompare(b.name);if(sort==='price'&&canEdit())return (a.price??Infinity)-(b.price??Infinity)||a.name.localeCompare(b.name);if(sort==='year')return (b.year||0)-(a.year||0)||a.name.localeCompare(b.name);return b.created-a.created})}
+function filterWines(){const q=normalizeSearch($('search').value.trim());shown=wines.filter(w=>{const selectedTypes=wineTypes.filter(t=>activeFilters.has(t));const matchesType=!selectedTypes.length||selectedTypes.includes(w.type);const matchesFlags=(!activeFilters.has('Wijnkast')||w.favorite)&&(!activeFilters.has('Opnieuw kopen')||w.again)&&(!activeFilters.has('Op voorraad')||stockOf(w)>0)&&(!activeFilters.has('Niet op voorraad')||stockOf(w)===0);return matchesType&&matchesFlags&&(exactBarcode!==null?WineBarcode.normalize(w.barcode||'')===exactBarcode:normalizeSearch([w.name,w.grape,w.country,w.region,w.shop,w.year,w.notes,w.type,typeLabel(w.type),w.type==='Wit'?'wit droog':'',w.barcode].join(' ')).includes(q))});const sort=$('sort').value;shown.sort((a,b)=>{if(sort==='name')return a.name.localeCompare(b.name,'nl');if(sort==='rating')return b.rating-a.rating||a.name.localeCompare(b.name);if(sort==='price'&&canEdit())return (a.price??Infinity)-(b.price??Infinity)||a.name.localeCompare(b.name);if(sort==='year')return (b.year||0)-(a.year||0)||a.name.localeCompare(b.name);return b.created-a.created})}
 function renderFilters(){
  const root=$('filters');
  if(!root.firstElementChild){
   const row=e('div','filter-row'),panel=e('div','type-filter-panel');
   panel.id='wineTypeFilters';panel.hidden=true;panel.setAttribute('role','group');panel.setAttribute('aria-label','Wijnsoorten');
-  const filterButton=(t,label=t)=>{const b=e('button','filter',label);b.type='button';b.dataset.filter=t;b.onclick=()=>{if(t==='Alle'){activeFilters.clear();panel.hidden=true}else if(activeFilters.has(t))activeFilters.delete(t);else activeFilters.add(t);renderFilters();render()};return b};
+  const filterButton=(t,label=t)=>{const b=e('button','filter',label);b.type='button';b.dataset.filter=t;b.onclick=()=>{if(t==='Alle'){activeFilters.clear();panel.hidden=true}else if(activeFilters.has(t))activeFilters.delete(t);else{if(t==='Op voorraad')activeFilters.delete('Niet op voorraad');if(t==='Niet op voorraad')activeFilters.delete('Op voorraad');activeFilters.add(t)}renderFilters();render()};return b};
   row.append(filterButton('Alle'));
   const toggle=e('button','filter type-toggle');toggle.type='button';toggle.id='wineTypeToggle';toggle.setAttribute('aria-controls',panel.id);toggle.onclick=()=>{panel.hidden=!panel.hidden;renderFilters()};
   row.append(toggle);
@@ -110,9 +113,9 @@ function render(){
  applyAccess();filterWines();const editable=canEdit(),grid=$('gallery');
  grid.classList.toggle('list',layout==='list');setText($('layout'),layout==='grid'?'▤':'▦');setAttr($('layout'),'aria-label',layout==='grid'?'Lijstweergave':'Rasterweergave');
  const inCellar=wines.filter(w=>w.favorite).length;
- setText($('summary'),wines.length+' '+(wines.length===1?'wijn':'wijnen')+' · '+inCellar+' '+(inCellar===1?'wijn':'wijnen')+' in wijnkast');
+ setText($('summary'),wines.length+' '+(wines.length===1?'wijn':'wijnen')+' in app · '+inCellar+' '+(inCellar===1?'wijn':'wijnen')+' in wijnkast');
  const unknown=wines.filter(w=>stockOf(w)===null).length, stocked=wines.filter(w=>stockOf(w)>0).length,total=stockTotal(wines);
- setText($('stockSummary'),total+' '+(total===1?'fles':'flessen')+' · '+stocked+' '+(stocked===1?'wijn':'wijnen')+' op voorraad'+(unknown?' · '+unknown+' onbekend':''));
+ setText($('stockSummary'),total+' '+(total===1?'fles':'flessen')+' op voorraad · '+stocked+' '+(stocked===1?'wijn met voorraad':'wijnen met voorraad')+(unknown?' · voorraad onbekend: '+unknown:''));
  setText($('resultCount'),resultLabel(shown));reconcileGallery(shown,editable);
  $('empty').hidden=shown.length!==0;setText($('empty').querySelector('h2'),wines.length?'Geen wijnen gevonden':'Jouw eerste wijn');setText($('empty').querySelector('p'),wines.length?'Pas je zoekterm of filter aan.':'Maak een foto van het etiket en bewaar de wijn die je later wilt terugvinden.');
  const n=wines.reduce((s,w)=>s+(w.photo?.size||0),0);setText($('photoSize'),sizeText(n));setText($('storageFooter'),sizeText(n)+' foto’s');

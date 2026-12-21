@@ -1,4 +1,4 @@
-const CACHE='mijn-wijnarchief-v2.0.13-'+self.registration.scope;
+const CACHE='mijn-wijnarchief-v2.0.14-'+self.registration.scope;
 const ASSETS=['./','./index.html','./style.css','./app.js','./config.js','./shared.js','./barcode.js','./qr.js','./zip.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS.map(a=>new Request(a,{cache:"reload"})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('mijn-wijnarchief-')&&k.endsWith(self.registration.scope)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
