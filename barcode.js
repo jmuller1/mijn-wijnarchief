@@ -8,6 +8,14 @@ const WineBarcode=(()=>{
  const parity=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
  function valid(s){return /^\d{8}$|^\d{12}$|^\d{13}$|^\d{14}$/.test(s)&&[...s].reverse().reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10===0}
  function normalize(s){s=String(s).trim();if(/^\d[\d\s]*$/.test(s))s=s.replace(/\s/g,'');return /^\d{12}$/.test(s)&&valid(s)?'0'+s:s}
+ // Use the detected symbology, not just the number of digits: numeric QR,
+ // Code 128 and UPC-E values must not be mistaken for EAN barcodes.
+ function checkedDetection(result){
+  if(typeof result?.rawValue!=='string')return null;
+  const raw=result.rawValue.trim(),length={ean_13:13,ean_8:8,upc_a:12}[result.format];
+  if(length&&(raw.length!==length||!valid(raw)))return null;
+  return normalize(raw)||null
+ }
  function modules(s){
   const n=s.length,k=n===95?6:4, middle=3+k*7;
   if((n!==95&&n!==67)||s.slice(0,3)!=='101'||s.slice(middle,middle+5)!=='01010'||s.slice(-3)!=='101')return null;
@@ -36,7 +44,7 @@ const WineBarcode=(()=>{
   }return null
  }
  const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d',{willReadFrequently:true});
- let native=null;async function scan(source){if('BarcodeDetector'in window){try{if(!native){const formats=(await BarcodeDetector.getSupportedFormats()).filter(x=>['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','qr_code'].includes(x));if(formats.length)native=new BarcodeDetector({formats})}if(native){const found=await native.detect(source);if(found.length)return normalize(found[0].rawValue)}}catch{}}
+ let native=null;async function scan(source){if('BarcodeDetector'in window){try{if(!native){const formats=(await BarcodeDetector.getSupportedFormats()).filter(x=>['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','qr_code'].includes(x));if(formats.length)native=new BarcodeDetector({formats})}if(native){const found=await native.detect(source);for(const result of found){const code=checkedDetection(result);if(code)return code}}}catch{}}
   const w=source.videoWidth||source.naturalWidth||source.width,h=source.videoHeight||source.naturalHeight||source.height;if(!w||!h)return null;
   const scale=Math.min(1,1100/Math.max(w,h));canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);ctx.drawImage(source,0,0,canvas.width,canvas.height);const W=canvas.width,H=canvas.height,data=ctx.getImageData(0,0,W,H).data;
   for(const vertical of [false,true])for(const f of [.5,.42,.58,.34,.66,.25,.75,.16,.84]){const n=vertical?H:W, fixed=Math.min((vertical?W:H)-1,Math.floor((vertical?W:H)*f)), gray=new Uint8Array(n);for(let i=0;i<n;i++){const j=4*(vertical?i*W+fixed:fixed*W+i);gray[i]=(data[j]*3+data[j+1]*6+data[j+2])/10}const v=row(gray);if(v)return v}

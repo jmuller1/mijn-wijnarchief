@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const APP_VERSION='2.0.11'; // Houd gelijk aan de cacheversie in sw.js.
+const APP_VERSION='2.0.12'; // Houd gelijk aan de cacheversie in sw.js.
 const wineTypes=['Rood','Wit','Wit (zoet)','Rosé','Mousserend wit','Mousserend rosé','Mousserend rood','Orange wijn','Dessertwijn','Versterkte wijn','Alcoholvrij','Overig'];
 const typeLabel=t=>t==='Wit'?'Wit (droog)':t;
 const flagFilters=['Wijnkast','Opnieuw kopen','Op voorraad'];
@@ -345,7 +345,22 @@ function scanned(raw){let code;try{code=cleanBarcode(raw);if(!code)throw Error('
  else if(canEdit()){if(confirm('Barcode '+code+' is nog niet aanwezig. Wijn toevoegen?')){if(editorDraft){toast('Rond eerst het bestaande concept af.');return}openEditor();$('barcode').value=code;void persistDraft();$('search').value='';exactBarcode=null;render()}}
  else toast('Barcode niet gevonden.')
 }
-async function scanLoop(g){if(g!==scanGeneration||!$('scanner').open)return;try{if($('scanVideo').readyState>=2){const code=await WineBarcode.scan($('scanVideo'));if(g!==scanGeneration)return;if(code){scanned(code);return}}}catch{}if(g===scanGeneration)setTimeout(()=>scanLoop(g),180)}
+// Require two identical recognitions on distinct camera frames.
+async function scanLoop(g,check={code:null,frame:null}){
+ if(g!==scanGeneration||!$('scanner').open)return;
+ const video=$('scanVideo'),frame=video.currentTime;
+ if(video.readyState>=2&&frame!==check.frame){
+  check.frame=frame;
+  let code=null;
+  try{const raw=await WineBarcode.scan(video);if(raw)code=cleanBarcode(raw)||null}catch{}
+  if(g!==scanGeneration||!$('scanner').open)return;
+  if(code&&code===check.code){scanned(code);return}
+  check.code=code;
+  const status=code?'Barcode controleren… Houd de fles stil.':'Richt op de barcode. Draai de fles zo nodig.';
+  if($('scanStatus').textContent!==status)$('scanStatus').textContent=status;
+ }
+ if(g===scanGeneration&&$('scanner').open)setTimeout(()=>scanLoop(g,check),180)
+}
 async function openScanner(mode){scanMode=mode;stopScan();$('manualValue').value='';$('scanStatus').textContent='Camera starten…';$('scanner').showModal();const g=scanGeneration;
  try{const cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});if(g!==scanGeneration){cam.getTracks().forEach(t=>t.stop());return}stream=cam;$('scanVideo').srcObject=cam;await $('scanVideo').play();$('scanStatus').textContent='Richt op de barcode. Draai de fles zo nodig.';scanLoop(g)}
  catch(err){if(g===scanGeneration)$('scanStatus').textContent='Camera niet beschikbaar. Kies een foto of voer de barcode handmatig in.'}
