@@ -22,7 +22,9 @@ const Shared=(()=>{
  }
  function blob(p){if(!p)return null;const a=Uint8Array.from(atob(p.data),c=>c.charCodeAt(0));return new Blob([a],{type:p.type})}
  async function wirePhoto(p){if(!p)return null;const bytes=new Uint8Array(await p.arrayBuffer());let s='';for(let i=0;i<bytes.length;i+=32768)s+=String.fromCharCode(...bytes.subarray(i,i+32768));return {type:p.type,data:btoa(s)}}
- function read(){return overlay().map(w=>({...w,photo:blob(w.photo),_wire:w}))}
+ // Visitors see the last downloaded server state, not unsent local edits.
+ // Keep the entire queue in IndexedDB for the next authorised upload.
+ function read(){return (allowed()?overlay():state.base).map(w=>({...w,photo:blob(w.photo),_wire:w}))}
  const equal=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
  async function dataOf(w){const obj={};for(const k of keys)obj[k]=k==='photo'?await wirePhoto(w.photo):w[k]??(k==='barcode'?'':null);return obj}
  async function request(path,body,token){
@@ -62,7 +64,9 @@ const Shared=(()=>{
     try{const res=await request('/operations',op,state.token);finished.push(op.opId);if(!res.accepted)rejects.push({op,name:overlay().find(w=>w.id===op.id)?.name||op.data?.name||op.id,message:res.message})}
     catch(err){if(err.code===401){state.token=null;state.expires=0;await save();break}if(err.code===400||err.code===409||err.code===422){finished.push(op.opId);rejects.push({op,name:op.data?.name||op.id,message:err.message});continue}throw err}
    }
-   if(state.queue.length&&!allowed()){status='Code opnieuw invoeren voor synchronisatie';await save();return}
+   // Read access is public, even if a previous admin session expired.
+   // Always download the server snapshot; only successful/rejected uploads
+   // are removed from the queue after the snapshot is safely stored.
    const snap=await request('/wines?since='+state.revision);
    if(snap.wines){
     const old=new Map(state.base.map(w=>[w.id,w])), next=[];
@@ -74,8 +78,8 @@ const Shared=(()=>{
     state.base=next;
    }
    state.revision=snap.revision;state.queue=state.queue.filter(op=>!finished.includes(op.opId));state.conflicts.push(...rejects);state.lastSync=Date.now();await save();
-   status=state.queue.length&&!allowed()?'Code opnieuw invoeren voor synchronisatie':state.conflicts.length?'Controleer geweigerde wijzigingen':'Gesynchroniseerd';
-  });await redraw()}catch(err){status='Niet gesynchroniseerd: '+err.message;paint()}finally{syncing=false;paint()}
+   status=state.queue.length&&!allowed()?'Wijngegevens bijgewerkt · log in om wijzigingen te versturen':state.conflicts.length?'Controleer geweigerde wijzigingen':'Gesynchroniseerd';
+  });await redraw()}catch(err){status='Niet gesynchroniseerd: '+err.message;await redraw()}finally{syncing=false;paint()}
  }
  async function login(password){await exclusive(async()=>{await load();const res=await request('/login',{password});state.token=res.token;state.expires=res.expires;await save()});await redraw();void sync()}
  async function logout(){await exclusive(async()=>{await load();if(state.queue.length)throw Error('Synchroniseer eerst de openstaande wijzigingen.');if(state.token)await request('/logout',{},state.token);state.token=null;state.expires=0;await save()});await redraw()}
