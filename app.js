@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const APP_VERSION='2.0.14'; // Houd gelijk aan de cacheversie in sw.js.
+const APP_VERSION='2.0.15'; // Houd gelijk aan de cacheversie in sw.js.
 const wineTypes=['Rood','Wit','Wit (zoet)','Rosé','Mousserend wit','Mousserend rosé','Mousserend rood','Orange wijn','Dessertwijn','Versterkte wijn','Alcoholvrij','Overig'];
 const typeLabel=t=>t==='Wit'?'Wit (droog)':t;
 const flagFilters=['Wijnkast','Opnieuw kopen','Op voorraad','Niet op voorraad'];
@@ -113,9 +113,10 @@ function render(){
  applyAccess();filterWines();const editable=canEdit(),grid=$('gallery');
  grid.classList.toggle('list',layout==='list');setText($('layout'),layout==='grid'?'▤':'▦');setAttr($('layout'),'aria-label',layout==='grid'?'Lijstweergave':'Rasterweergave');
  const inCellar=wines.filter(w=>w.favorite).length;
- setText($('summary'),wines.length+' '+(wines.length===1?'wijn':'wijnen')+' in app · '+inCellar+' '+(inCellar===1?'wijn':'wijnen')+' in wijnkast');
+ setText($('summary'),wines.length+' '+(wines.length===1?'wijn':'wijnen')+' in app');
+ setText($('cellarSummary'),inCellar+' '+(inCellar===1?'wijn':'wijnen')+' in wijnkast');
  const unknown=wines.filter(w=>stockOf(w)===null).length, stocked=wines.filter(w=>stockOf(w)>0).length,total=stockTotal(wines);
- setText($('stockSummary'),total+' '+(total===1?'fles':'flessen')+' op voorraad · '+stocked+' '+(stocked===1?'wijn met voorraad':'wijnen met voorraad')+(unknown?' · voorraad onbekend: '+unknown:''));
+ setText($('stockSummary'),'Op voorraad: '+stocked+' '+(stocked===1?'wijn':'wijnen')+' · '+total+' '+(total===1?'fles':'flessen')+(unknown?' · voorraad onbekend: '+unknown:''));
  setText($('resultCount'),resultLabel(shown));reconcileGallery(shown,editable);
  $('empty').hidden=shown.length!==0;setText($('empty').querySelector('h2'),wines.length?'Geen wijnen gevonden':'Jouw eerste wijn');setText($('empty').querySelector('p'),wines.length?'Pas je zoekterm of filter aan.':'Maak een foto van het etiket en bewaar de wijn die je later wilt terugvinden.');
  const n=wines.reduce((s,w)=>s+(w.photo?.size||0),0);setText($('photoSize'),sizeText(n));setText($('storageFooter'),sizeText(n)+' foto’s');
