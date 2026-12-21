@@ -15,3 +15,5 @@
 
 #shareQRContent{padding:10px 0 0}#shareQR{display:block;width:min(100%,260px);height:auto;margin:12px auto;background:#fff;image-rendering:pixelated;border:1px solid var(--border)}#shareLink{width:100%;font-size:13px}#copyShareLink{margin-top:8px}
 
+
+.label-camera-preview{background:#32262b;border-radius:12px;overflow:hidden;display:grid;place-items:center;min-height:180px;max-height:58dvh}.label-camera-preview video{display:block;width:100%;max-height:58dvh;object-fit:contain}#draftStatus{margin:8px 0 0}#discardDraft{min-height:44px}

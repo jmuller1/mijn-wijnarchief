@@ -5,7 +5,9 @@ const typeLabel=t=>t==='Wit'?'Wit (droog)':t;
 const flagFilters=['Favorieten','Opnieuw kopen','Op voorraad'];
 const fields=['name','type','year','grape','country','region','price','shop','purchased','notes','stock','barcode'];
 const scope=location.pathname.replace(/index\.html$/,'').replace(/\/$/,'');
-let editorOriginal=null, exactBarcode=null;
+let editorOriginal=null, exactBarcode=null, editorDraft=null, draftTimer=null, editorSaving=false;
+const DRAFT_KEY='editorDraft-v1';
+let resolveDraftReady;const draftReady=new Promise(r=>{resolveDraftReady=r});
 const canEdit=()=>!!db&&Shared.allowed();
 let db,wines=[],shown=[],activeFilters=new Set(),layout='grid',editing=null,viewing=null,photo=null,photoUrl=null,photoTask=0,rating=0,installPrompt=null,toastTimer,urls=[],detailUrl=null,busy=false,lastBackup=null;
 const stockOf=w=>Number.isSafeInteger(w.stock)&&w.stock>=0&&w.stock<=99999?w.stock:null;
@@ -56,17 +58,127 @@ function stockControl(w){const n=stockOf(w),row=e('div','stock-control');const m
 async function changeStock(id,delta){if(!canEdit())return;try{if(Shared.enabled)await Shared.delta(id,delta);else await tx('wines','readwrite',s=>{const r=s.get(id);r.onsuccess=()=>{const w=r.result;if(!w)return;const old=stockOf(w);if(delta<0&&(old===null||old===0))return;const stock=Math.min(99999,Math.max(0,(old??0)+delta));s.put({...w,stock,updated:Date.now()})};return r});await refresh();if(viewing===id&&$('detail').open)renderDetail()}catch(err){toast(err.message||'Voorraad aanpassen mislukt.')}}
 async function refresh(){wines=await read();render()}
 async function toggle(id,key){if(!canEdit())return;const w=wines.find(x=>x.id===id);if(!w)return;try{await write({...w,[key]:!w[key],updated:Date.now()},w);await refresh();if(viewing===id&&$('detail').open)renderDetail()}catch(err){toast('Opslaan mislukt.')}}
-function stars(){const root=$('ratingButtons');root.replaceChildren();for(let i=1;i<=5;i++){const b=e('button','',i<=rating?'★':'☆');b.type='button';b.setAttribute('aria-label',i+' sterren');b.setAttribute('aria-pressed',String(i===rating));b.onclick=()=>{rating=i;stars()};root.append(b)}}
-$('clearRating').onclick=()=>{rating=0;stars()};
-function previewPhoto(){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;const p=$('photoPreview');p.replaceChildren();if(photo){const img=e('img');photoUrl=URL.createObjectURL(photo);img.src=photoUrl;img.alt='Gekozen etiket';p.append(img)}else p.append(e('span','','Geen foto'));$('clearPhoto').hidden=!photo;$('photoStatus').textContent=photo?'Foto lokaal opgeslagen bij opslaan · '+sizeText(photo.size):''}
-function openEditor(w){if(!canEdit())return;editorOriginal=w||null;photoTask++;editing=w?.id??null;photo=w?.photo??null;rating=w?.rating||0;const typeSelect=$('type');typeSelect.querySelector('[data-legacy-type]')?.remove();if(w?.type==='Mousserend'){const legacy=e('option','','Mousserend');legacy.value='Mousserend';legacy.hidden=true;legacy.dataset.legacyType='1';typeSelect.append(legacy)}for(const f of fields)$(f).value=w?.[f]??'';if(w?.price!==null&&w?.price!==undefined)$('price').value=String(w.price).replace('.',',');$('favorite').checked=!!w?.favorite;$('again').checked=!!w?.again;$('editorTitle').textContent=w?'Wijn bewerken':'Wijn toevoegen';$('formError').textContent='';$('save').disabled=false;stars();previewPhoto();$('editor').showModal()}
+function stars(){const root=$('ratingButtons');root.replaceChildren();for(let i=1;i<=5;i++){const b=e('button','',i<=rating?'★':'☆');b.type='button';b.setAttribute('aria-label',i+' sterren');b.setAttribute('aria-pressed',String(i===rating));b.onclick=()=>{rating=i;stars();scheduleDraft()};root.append(b)}}
+$('clearRating').onclick=()=>{rating=0;stars();scheduleDraft()};
+function previewPhoto(){if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;const p=$('photoPreview');p.replaceChildren();if(photo){const img=e('img');photoUrl=URL.createObjectURL(photo);img.src=photoUrl;img.alt='Gekozen etiket';p.append(img)}else p.append(e('span','','Geen foto'));$('clearPhoto').hidden=!photo;$('photoStatus').textContent=photo?'Foto gekozen · '+sizeText(photo.size):''}
+function updateDraftButton(){
+ const label=editorDraft?'Concept hervatten':'Wijn toevoegen';
+ $('add').textContent='＋ '+label;$('emptyAdd').textContent=label;
+}
+function draftSnapshot(resume=true){
+ return {id:editorDraft.id,original:editorOriginal,fields:Object.fromEntries(fields.map(f=>[f,$(f).value])),
+  rating,favorite:$('favorite').checked,again:$('again').checked,
+  photoChanged:photo!==(editorOriginal?.photo??null),photo:photo!==(editorOriginal?.photo??null)?photo:null,resume};
+}
+function persistDraft(resume=true){
+ clearTimeout(draftTimer);draftTimer=null;
+ if(!db||!editorDraft)return Promise.resolve(false);
+ const snapshot=draftSnapshot(resume);editorDraft=snapshot;updateDraftButton();
+ return setMeta(DRAFT_KEY,snapshot).then(()=>{if($('editor').open&&editorDraft?.id===snapshot.id)$('draftStatus').textContent='Concept lokaal bewaard';return true}).catch(()=>{if($('editor').open)$('draftStatus').textContent='Concept niet opgeslagen. Bewaar de wijn vóór je de app verlaat.';return false});
+}
+function scheduleDraft(){
+ if(!editorDraft||!$('editor').open||editorSaving)return;
+ clearTimeout(draftTimer);draftTimer=setTimeout(()=>persistDraft(),150);
+}
+async function clearDraft(){
+ clearTimeout(draftTimer);draftTimer=null;
+ await setMeta(DRAFT_KEY,null);editorDraft=null;updateDraftButton();
+}
+function openEditor(w,restore=null){
+ if(!canEdit()||$('editor').open)return;
+ if(!restore&&editorDraft){
+  if(!w||editorDraft.original?.id===w.id)restore=editorDraft;
+  else{toast('Rond eerst het openstaande concept af of verwijder het.');return}
+ }
+ editorOriginal=restore?restore.original:(w||null);photoTask++;
+ editing=editorOriginal?.id??null;photo=restore?(restore.photoChanged?restore.photo:editorOriginal?.photo??null):(w?.photo??null);
+ rating=restore?restore.rating:(w?.rating||0);
+ const typeSelect=$('type');typeSelect.querySelector('[data-legacy-type]')?.remove();
+ if((restore?restore.fields.type:w?.type)==='Mousserend'){const legacy=e('option','','Mousserend');legacy.value='Mousserend';legacy.hidden=true;legacy.dataset.legacyType='1';typeSelect.append(legacy)}
+ for(const f of fields)$(f).value=restore?restore.fields[f]??'':w?.[f]??'';
+ if(!restore&&w?.price!==null&&w?.price!==undefined)$('price').value=String(w.price).replace('.',',');
+ $('favorite').checked=restore?restore.favorite:!!w?.favorite;$('again').checked=restore?restore.again:!!w?.again;
+ editorDraft=restore||{id:editing||crypto.randomUUID()};
+ $('editorTitle').textContent=editing?'Wijn bewerken':'Wijn toevoegen';$('formError').textContent='';$('draftStatus').textContent=restore?'Concept hervat':'Concept voorbereiden…';$('save').disabled=false;
+ stars();previewPhoto();$('editor').showModal();void persistDraft();
+ if(restore)toast('Concept hervat.');
+}
+async function restoreDraft(){
+ const saved=await getMeta(DRAFT_KEY);
+ if(!saved||!saved.id||!saved.fields)return;
+ // A crash after a successful creation but before draft removal must not create duplicates.
+ if(!saved.original&&wines.some(w=>w.id===saved.id)){await setMeta(DRAFT_KEY,null);return}
+ editorDraft=saved;updateDraftButton();
+ if(saved.resume&&canEdit())openEditor(null,saved);
+}
+$('wineForm').addEventListener('input',scheduleDraft);
+$('wineForm').addEventListener('change',scheduleDraft);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if($('editor').open&&!editorSaving)void persistDraft();if($('labelCamera').open)closeLabelCamera()}});
+window.addEventListener('pagehide',()=>{if($('editor').open&&!editorSaving)void persistDraft();if($('labelCamera').open)closeLabelCamera()});
 function imageFromBlob(blob){return new Promise((res,rej)=>{const url=URL.createObjectURL(blob),im=new Image();im.onload=()=>{URL.revokeObjectURL(url);res(im)};im.onerror=()=>{URL.revokeObjectURL(url);rej(Error('Foto kon niet worden geopend. Kies een JPG, PNG of WebP.'))};im.src=url})}
 async function compress(file){if(file.size>80*1024*1024)throw Error('Foto te groot (maximaal 80 MB).');const im=await imageFromBlob(file),s=Math.min(1,1200/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.naturalWidth*s));c.height=Math.max(1,Math.round(im.naturalHeight*s));const ctx=c.getContext('2d',{alpha:false});ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);let b=await new Promise(r=>c.toBlob(r,'image/webp',.85));if(!b||b.type!=='image/webp')b=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));if(!b)throw Error('Foto verkleinen mislukt.');return b}
-$('takePhoto').onclick=()=>$('cameraInput').click();$('pickPhoto').onclick=()=>$('fileInput').click();
-for(const id of ['cameraInput','fileInput'])$(id).onchange=async ev=>{const file=ev.target.files[0];ev.target.value='';if(!file)return;const task=++photoTask;$('save').disabled=true;$('photoStatus').textContent='Foto verkleinen…';try{const result=await compress(file);if(task!==photoTask)return;photo=result;previewPhoto()}catch(err){if(task===photoTask)$('photoStatus').textContent=err.message}finally{if(task===photoTask)$('save').disabled=false}};
-$('clearPhoto').onclick=()=>{photoTask++;photo=null;previewPhoto();$('save').disabled=false};
-$('wineForm').onsubmit=async ev=>{ev.preventDefault();if(!canEdit()||$('save').disabled)return;$('formError').textContent='';$('save').disabled=true;try{const w={};for(const f of fields)w[f]=$(f).value.trim();if(!w.name)throw Error('Vul de naam van de wijn in.');if(w.price==='')w.price=null;else{if(!/^\d+(?:[,.]\d{1,2})?$/.test(w.price))throw Error('Vul een geldige prijs in, bijvoorbeeld 12,95.');w.price=Number(w.price.replace(',','.'));if(!Number.isFinite(w.price)||w.price>1000000)throw Error('Ongeldige prijs.')}w.year=w.year?Number(w.year):null;w.stock=parseStock(w.stock);w.barcode=cleanBarcode(w.barcode);const now=Date.now();Object.assign(w,{id:editing||crypto.randomUUID(),photo,rating,favorite:$('favorite').checked,again:$('again').checked,created:wines.find(x=>x.id===editing)?.created||now,updated:now});await write(w,editorOriginal);await refresh();$('editor').close();toast('Wijn opgeslagen')}catch(err){$('formError').textContent=err.message||'Opslaan mislukt.'}finally{$('save').disabled=false}};
-$('editor').addEventListener('close',()=>{photoTask++;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;photo=null});
+let labelStream=null,labelCameraGeneration=0,labelCapturing=false;
+function stopLabelCamera(){
+ labelCameraGeneration++;if(labelStream)labelStream.getTracks().forEach(t=>t.stop());
+ labelStream=null;$('labelVideo').srcObject=null;$('captureLabel').disabled=true;
+}
+function closeLabelCamera(){stopLabelCamera();if($('labelCamera').open)$('labelCamera').close()}
+function cameraReady(){const v=$('labelVideo');$('captureLabel').disabled=!(labelStream&&v.readyState>=2&&v.videoWidth>0)||labelCapturing}
+$('labelVideo').addEventListener('loadeddata',cameraReady);
+$('labelVideo').addEventListener('canplay',cameraReady);
+async function openLabelCamera(){
+ if(!$('editor').open||editorSaving)return;
+ await persistDraft();if(!$('editor').open||$('labelCamera').open||editorSaving)return;
+ stopLabelCamera();$('labelCameraStatus').textContent='Camera starten…';$('labelCamera').showModal();const g=labelCameraGeneration;
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera niet beschikbaar');
+  const media=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1600},height:{ideal:1200}},audio:false});
+  if(g!==labelCameraGeneration||!$('labelCamera').open){media.getTracks().forEach(t=>t.stop());return}
+  labelStream=media;$('labelVideo').srcObject=media;await $('labelVideo').play();
+  if(g!==labelCameraGeneration)return;$('labelCameraStatus').textContent='Houd het etiket goed in beeld.';cameraReady();
+ }catch(err){if(g===labelCameraGeneration){stopLabelCamera();$('labelCameraStatus').textContent='Camera niet beschikbaar. Gebruik de camera-app of kies een foto.'}}
+}
+async function labelBlob(video){
+ const s=Math.min(1,1200/Math.max(video.videoWidth,video.videoHeight)),c=document.createElement('canvas');
+ c.width=Math.max(1,Math.round(video.videoWidth*s));c.height=Math.max(1,Math.round(video.videoHeight*s));
+ const ctx=c.getContext('2d',{alpha:false});ctx.drawImage(video,0,0,c.width,c.height);
+ let blob=await new Promise(r=>c.toBlob(r,'image/webp',.85));if(!blob||blob.type!=='image/webp')blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+ c.width=c.height=1;if(!blob)throw Error('Foto maken mislukt.');return blob;
+}
+$('captureLabel').onclick=async()=>{
+ if(labelCapturing||$('captureLabel').disabled||!$('editor').open)return;
+ labelCapturing=true;cameraReady();const task=++photoTask,g=labelCameraGeneration;$('save').disabled=true;
+ try{const b=await labelBlob($('labelVideo'));if(g!==labelCameraGeneration||task!==photoTask||!$('editor').open)return;
+  photo=b;previewPhoto();await persistDraft();if(g===labelCameraGeneration)closeLabelCamera();
+ }catch(err){if(g===labelCameraGeneration)$('labelCameraStatus').textContent=err.message||'Foto maken mislukt.'}
+ finally{labelCapturing=false;cameraReady();if(task===photoTask)$('save').disabled=false}
+};
+$('labelCamera').addEventListener('close',()=>{if(!$('labelCamera').open)stopLabelCamera()});
+$('closeLabelCamera').onclick=closeLabelCamera;
+$('takePhoto').onclick=openLabelCamera;
+$('nativePhoto').onclick=()=>{closeLabelCamera();void persistDraft();$('cameraInput').click()};
+$('pickPhoto').onclick=()=>{if(editorSaving)return;void persistDraft();$('fileInput').click()};
+for(const id of ['cameraInput','fileInput'])$(id).onchange=async ev=>{
+ const file=ev.target.files[0];ev.target.value='';if(!file)return;
+ if(!$('editor').open){await draftReady;if(editorDraft&&canEdit())openEditor(null,editorDraft)}
+ if(!$('editor').open)return;
+ const task=++photoTask;$('save').disabled=true;$('photoStatus').textContent='Foto verkleinen…';
+ try{const result=await compress(file);if(task!==photoTask||!$('editor').open||editorSaving)return;photo=result;previewPhoto();await persistDraft()}
+ catch(err){if(task===photoTask)$('photoStatus').textContent=err.message}
+ finally{if(task===photoTask)$('save').disabled=false}
+};
+$('clearPhoto').onclick=()=>{if(editorSaving)return;photoTask++;photo=null;previewPhoto();$('save').disabled=false;void persistDraft()};
+$('discardDraft').onclick=async()=>{
+ if(editorSaving||!confirm('Dit concept verwijderen? Niet-opgeslagen wijzigingen gaan verloren.'))return;
+ editorSaving=true;photoTask++;try{await clearDraft();$('editor').close()}catch(err){$('draftStatus').textContent='Concept verwijderen mislukt.';$('save').disabled=false}finally{editorSaving=false}
+};
+$('wineForm').onsubmit=async ev=>{ev.preventDefault();if(!canEdit()||$('save').disabled||editorSaving)return;$('formError').textContent='';$('save').disabled=true;editorSaving=true;clearTimeout(draftTimer);try{const w={};for(const f of fields)w[f]=$(f).value.trim();if(!w.name)throw Error('Vul de naam van de wijn in.');if(w.price==='')w.price=null;else{if(!/^\d+(?:[,.]\d{1,2})?$/.test(w.price))throw Error('Vul een geldige prijs in, bijvoorbeeld 12,95.');w.price=Number(w.price.replace(',','.'));if(!Number.isFinite(w.price)||w.price>1000000)throw Error('Ongeldige prijs.')}w.year=w.year?Number(w.year):null;w.stock=parseStock(w.stock);w.barcode=cleanBarcode(w.barcode);const now=Date.now();Object.assign(w,{id:editing||editorDraft.id,photo,rating,favorite:$('favorite').checked,again:$('again').checked,created:wines.find(x=>x.id===editing)?.created||now,updated:now});await persistDraft();await write(w,editorOriginal);let cleared=true;try{await clearDraft()}catch{cleared=false;editorDraft=null;updateDraftButton()} $('editor').close();await refresh();toast(cleared?'Wijn opgeslagen':'Wijn opgeslagen, maar concept kon niet worden gewist.')}catch(err){$('formError').textContent=err.message||'Opslaan mislukt.'}finally{editorSaving=false;$('save').disabled=false}};
+$('editor').addEventListener('cancel',ev=>{if(editorSaving)ev.preventDefault()});
+$('editor').addEventListener('close',()=>{
+ if($('editor').open)return;
+ if(editorDraft)void persistDraft(false);
+ closeLabelCamera();photoTask++;if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl=null;photo=null;updateDraftButton();
+});
 function renderDetail(){const w=wines.find(x=>x.id===viewing);if(!w)return;const p=$('detailPhoto');p.replaceChildren();if(detailUrl)URL.revokeObjectURL(detailUrl);detailUrl=null;if(w.photo){const img=e('img');detailUrl=URL.createObjectURL(w.photo);img.src=detailUrl;img.alt='Etiket van '+w.name;const b=e('button');b.setAttribute('aria-label','Etiket vergroten');b.append(img);b.onclick=()=>{$('zoomImg').src=detailUrl;$('zoom').showModal()};p.append(b)}else p.append(e('p','muted','Geen foto toegevoegd'));const d=$('detailContent');d.replaceChildren();d.append(e('h2','detail-title',w.name),e('p','detail-sub',[typeLabel(w.type),w.year,w.rating?'★'.repeat(w.rating):''].filter(Boolean).join(' · ')));const dl=e('dl','detail-table');for(const [label,val] of [['Druivensoort',w.grape],['Land',w.country],['Regio',w.region],['Prijs',canEdit()&&w.price!=null?money(w.price):''],['Winkel',w.shop],['Aankoopdatum',w.purchased?fmtDate(w.purchased+'T12:00:00'):''],['Barcode',w.barcode||'']])if(val!==''){dl.append(e('dt','',label),e('dd','',val))}d.append(dl);if(w.notes)d.append(e('h3','','Smaaknotities'),e('p','detail-notes',w.notes));$('detailFavorite').textContent=w.favorite?'♥ Favoriet':'♡ Favoriet';$('detailFavorite').classList.toggle('selected',w.favorite);$('detailAgain').textContent=w.again?'✓ Opnieuw kopen':'Opnieuw kopen';$('detailAgain').classList.toggle('selected',w.again);$('detailStock').replaceChildren(e('h3','','Voorraad'),canEdit()?stockControl(w):e('p','stock-read',stockLabel(w)));for(const k of ['edit','delete','detailFavorite','detailAgain'])$(k).hidden=!canEdit();const i=shown.findIndex(x=>x.id===w.id);$('position').textContent=i>=0?(i+1)+' / '+shown.length:'';$('prev').disabled=i<=0;$('next').disabled=i<0||i>=shown.length-1}
 function showDetail(id){viewing=id;renderDetail();$('detail').showModal()}
 $('prev').onclick=()=>{const i=shown.findIndex(w=>w.id===viewing);if(i>0){viewing=shown[i-1].id;renderDetail();$('detail').scrollTop=0}};
@@ -79,7 +191,7 @@ $('detail').addEventListener('close',()=>{
 $('edit').onclick=()=>{const w=wines.find(x=>x.id===viewing);$('detail').close();openEditor(w)};
 $('delete').onclick=async()=>{if(!canEdit())return;const w=wines.find(x=>x.id===viewing);if(w&&confirm('‘'+w.name+'’ definitief verwijderen uit je archief?'))try{await remove(w);$('detail').close();await refresh();toast('Wijn verwijderd')}catch(err){toast('Verwijderen mislukt.')}};
 $('add').onclick=$('emptyAdd').onclick=()=>{if(canEdit())openEditor();else toast('Voer eerst de beheerderscode in.')};$('search').oninput=()=>{exactBarcode=null;render()};$('sort').onchange=render;$('layout').onclick=()=>{layout=layout==='grid'?'list':'grid';render();if(db)setMeta('layout',layout).catch(()=>{})};
-document.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>$(x.dataset.close).close());
+document.querySelectorAll('[data-close]').forEach(x=>x.onclick=()=>{if(x.dataset.close==='editor'&&editorSaving)return;$(x.dataset.close).close()});
 function setBusy(isBusy){busy=isBusy;$('export').disabled=isBusy;$('import').disabled=isBusy;$('noticeBackup').disabled=isBusy}
 function backupStatus(t){$('backupStatus').textContent=t}
 async function exportArchive(){if(busy||!canEdit())return;setBusy(true);backupStatus('Back-up wordt samengesteld…');try{let snapshot=await read();const manifest={app:'mijn-wijnarchief',version:1,exportedAt:new Date().toISOString(),wines:[]},entries=[];for(const w of snapshot){const {photo,_wire,version,photoRef,...m}=w;let path=null;if(photo){const ext=photo.type==='image/webp'?'webp':photo.type==='image/jpeg'?'jpg':'png';path='fotos/'+w.id+'.'+ext;entries.push({name:path,data:photo})}manifest.wines.push({...m,stock:stockOf(w),photoPath:path,photoType:photo?.type||null})}entries.unshift({name:'wijnen.json',data:new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'})});const zip=await WineZip.pack(entries);const a=e('a'),url=URL.createObjectURL(zip);a.href=url;a.download='wijnarchief-backup-'+new Date().toISOString().slice(0,10)+'.zip';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);lastBackup=Date.now();await setMeta('lastBackup',lastBackup);render();backupStatus('Export klaargezet ('+sizeText(zip.size)+'). Controleer de map Downloads.');toast('Back-up klaargezet')}catch(err){backupStatus(err.message);toast('Export mislukt.')}finally{setBusy(false)}}
@@ -89,7 +201,7 @@ $('backupFile').onchange=async ev=>{const file=ev.target.files[0];ev.target.valu
 async function persistence(ask=false){try{let granted=await navigator.storage?.persisted?.();if(ask&&!granted)granted=await navigator.storage?.persist?.();$('persistence').textContent=granted?'Toegekend':'Niet toegekend'}catch(err){$('persistence').textContent='Niet beschikbaar'}}
 $('settings').onclick=()=>{applyAccess();$('prefs').showModal();persistence(true)};
 window.addEventListener('beforeinstallprompt',ev=>{ev.preventDefault();installPrompt=ev;$('install').hidden=false});$('install').onclick=async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;$('install').hidden=true}};
-async function init(){renderFilters();try{db=await openDB();lastBackup=await getMeta('lastBackup');layout=await getMeta('layout')==='list'?'list':'grid';await Shared.start();await refresh();await persistence(true)}catch(err){$('offline').textContent='Opslag niet beschikbaar';toast('Lokale database kon niet worden geopend.')}if('serviceWorker'in navigator){try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;$('offline').textContent='Offline beschikbaar'}catch(err){$('offline').textContent='Offline-installatie niet beschikbaar'}}}
+async function init(){renderFilters();try{db=await openDB();lastBackup=await getMeta('lastBackup');layout=await getMeta('layout')==='list'?'list':'grid';await Shared.start();await refresh();await restoreDraft();await persistence(true)}catch(err){$('offline').textContent='Opslag niet beschikbaar';toast('Lokale database kon niet worden geopend.')}finally{resolveDraftReady()}if('serviceWorker'in navigator){try{await navigator.serviceWorker.register('./sw.js');await navigator.serviceWorker.ready;$('offline').textContent='Offline beschikbaar'}catch(err){$('offline').textContent='Offline-installatie niet beschikbaar'}}}
 function applyAccess(){
  $('sharedBar').hidden=!Shared.enabled;$('sharedSettings').hidden=!Shared.enabled;
  const mayShare=Shared.enabled&&canEdit();$('sharePanel').hidden=!mayShare;
@@ -130,11 +242,11 @@ let scanMode='search',stream=null,scanGeneration=0;
 function stopScan(){scanGeneration++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('scanVideo').srcObject=null}
 function scanned(raw){let code;try{code=cleanBarcode(raw);if(!code)throw Error('Vul een barcode in.')}catch(err){$('scanStatus').textContent=err.message;return}
  $('scanner').close();stopScan();
- if(scanMode==='editor'){$('barcode').value=code;return}
+ if(scanMode==='editor'){$('barcode').value=code;void persistDraft();return}
  activeFilters.clear();renderFilters();exactBarcode=code;$('search').value=code;render();const matches=wines.filter(w=>WineBarcode.normalize(w.barcode||'')===code);
  if(matches.length===1){showDetail(matches[0].id)}
  else if(matches.length>1){toast(matches.length+' wijnen met deze barcode; kies de juiste jaargang.')}
- else if(canEdit()){if(confirm('Barcode '+code+' is nog niet aanwezig. Wijn toevoegen?')){openEditor();$('barcode').value=code;$('search').value='';exactBarcode=null;render()}}
+ else if(canEdit()){if(confirm('Barcode '+code+' is nog niet aanwezig. Wijn toevoegen?')){if(editorDraft){toast('Rond eerst het bestaande concept af.');return}openEditor();$('barcode').value=code;void persistDraft();$('search').value='';exactBarcode=null;render()}}
  else toast('Barcode niet gevonden.')
 }
 async function scanLoop(g){if(g!==scanGeneration||!$('scanner').open)return;try{if($('scanVideo').readyState>=2){const code=await WineBarcode.scan($('scanVideo'));if(g!==scanGeneration)return;if(code){scanned(code);return}}}catch{}if(g===scanGeneration)setTimeout(()=>scanLoop(g),180)}
