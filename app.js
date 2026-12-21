@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const APP_VERSION='2.0.16'; // Houd gelijk aan de cacheversie in sw.js.
+const APP_VERSION='2.0.18'; // Houd gelijk aan de cacheversie in sw.js.
 const wineTypes=['Rood','Wit','Wit (zoet)','Rosé','Mousserend wit','Mousserend rosé','Mousserend rood','Orange wijn','Dessertwijn','Versterkte wijn','Alcoholvrij','Overig'];
 const typeLabel=t=>t==='Wit'?'Wit (droog)':t;
 const flagFilters=['Wijnkast','Opnieuw kopen','Op voorraad','Niet op voorraad'];
@@ -259,12 +259,26 @@ $('editor').addEventListener('close',()=>{
 function vivinoUrl(w){
  // Do not share private notes, purchase price, stock or authentication data.
  const name=String(w.name||'').trim().replace(/\s+/g,' ');
- const year=String(w.year??'');
- const query=[name,/^\d{4}$/.test(year)&&!name.split(/\D+/).includes(year)?year:''].filter(Boolean).join(' ');
+ const year=String(w.year??'').trim();
+ // Retain the original wine name; only append new, non-empty search words.
+ const words=value=>String(value??'').match(/[\p{L}\p{M}\p{N}]+/gu)||[];
+ const key=word=>word.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+ const seen=new Set(words(name).map(key)),parts=name?[name]:[];
+ for(const value of [w.grape,w.region,w.country,/^\d{4}$/.test(year)?year:'']){
+  for(const word of words(value)){const k=key(word);if(!seen.has(k)){seen.add(k);parts.push(word)}}
+ }
+ const query=parts.join(' ');
  // The public catalogue search also includes wines that are not for sale.
  const url=new URL('https://www.vivino.com/en/explore');
  url.searchParams.set('include_non_buyable_wines','true');
  url.searchParams.set('search_term',query);
+ // Vivino's catalogue has six wine-type filters. Unsupported types stay unfiltered.
+ const typeId=new Map([
+  ['Rood',1],['Wit',2],['Wit (droog)',2],['Wit (zoet)',2],
+  ['Mousserend',3],['Mousserend wit',3],['Mousserend rosé',3],['Mousserend rood',3],
+  ['Rosé',4],['Dessertwijn',7],['Versterkte wijn',24]
+ ]).get(w.type);
+ if(typeId!==undefined)url.searchParams.set('wine_type_ids[]',String(typeId));
  return url.href;
 }
 function renderDetail(){
