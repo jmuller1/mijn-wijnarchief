@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const APP_VERSION='2.0.22'; // Houd gelijk aan de cacheversie in sw.js.
+const APP_VERSION='2.0.23'; // Houd gelijk aan de cacheversie in sw.js.
 const wineTypes=['Rood','Wit','Wit (zoet)','Rosé','Mousserend wit','Mousserend rosé','Mousserend rood','Orange wijn','Dessertwijn','Versterkte wijn','Alcoholvrij','Overig'];
 const typeLabel=t=>t==='Wit'?'Wit (droog)':t;
 const flagFilters=['Wijnkast','Opnieuw kopen','Op voorraad','Niet op voorraad'];

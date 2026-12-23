@@ -84,7 +84,7 @@ const Shared=(()=>{
  async function aiLookup(fields,photo){
   if(!navigator.onLine)throw Error('AI werkt alleen met internet. Je kunt de wijn wel offline bewerken.');
   const token=await exclusive(async()=>{await load();if(!enabled||!allowed())throw Error('Voer eerst de beheerderscode in.');return state.token});
-  try{return await request('/ai/lookup',{fields,photo:await wirePhoto(photo)},token,65000)}
+  try{return await request('/ai/lookup',{fields,photo:await wirePhoto(photo)},token,120000)}
   catch(err){
    if(err.code===401)throw Error('Voer de beheerderscode opnieuw in voordat je AI gebruikt.');
    if(err.code===404)throw Error('De AI-update is nog niet geïnstalleerd op Hetzner.');
