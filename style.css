@@ -35,3 +35,14 @@
 .ai-actions{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-top:.85rem}
 .ai-actions .primary{flex:1}
 #aiReview{width:min(100% - 1.5rem,560px)}
+
+/* Separate public-source AI information, never the personal purchase price or rating. */
+.ai-info-block{margin:1rem 0;padding:.85rem;border:1px solid var(--border);border-radius:12px;background:#fff}
+.ai-info-block h3{margin:0 0 .6rem;color:var(--dark)}
+.ai-info-block p{margin:.35rem 0;overflow-wrap:anywhere}
+.ai-info-block .ai-info-text,.ai-compare .ai-value span{white-space:pre-wrap}
+.ai-info-item+.ai-info-item{border-top:1px solid var(--border);padding-top:.65rem;margin-top:.65rem}
+.ai-info-item .text-btn{display:block;margin-top:.3rem}
+.ai-source-link{font-size:.86rem;color:var(--wine);overflow-wrap:anywhere;text-decoration:underline}
+.ai-info-sources{margin:.35rem 0 .6rem}
+.ai-info-block textarea{resize:vertical}

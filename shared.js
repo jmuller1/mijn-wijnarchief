@@ -6,7 +6,7 @@ const Shared=(()=>{
  let state={base:[],queue:[],conflicts:[],revision:-1,token:null,expires:0,lastSync:0}, serial=Promise.resolve(), syncing=false, status='Nog niet gesynchroniseerd';
  const enabled=!!api;
  const allowed=()=>!enabled||!!state.token&&state.expires>Date.now();
- const keys=['name','type','year','grape','country','region','price','shop','purchased','notes','stock','barcode','rating','favorite','again','photo'];
+ const keys=['name','type','year','grape','country','region','price','shop','purchased','notes','stock','barcode','rating','favorite','again','photo','aiInfo'];
  const id=()=>crypto.randomUUID();
  function exclusive(fn){const run=()=>navigator.locks?navigator.locks.request('wine-sync:'+api,fn):fn();const p=serial.then(run,run);serial=p.catch(()=>{});return p}
  async function load(){state=await getMeta('sharedState')||{base:[],queue:[],conflicts:[],revision:-1,token:null,expires:0,lastSync:0}}
