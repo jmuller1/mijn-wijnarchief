@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const APP_VERSION='2.0.20'; // Houd gelijk aan de cacheversie in sw.js.
+const APP_VERSION='2.0.21'; // Houd gelijk aan de cacheversie in sw.js.
 const wineTypes=['Rood','Wit','Wit (zoet)','Rosé','Mousserend wit','Mousserend rosé','Mousserend rood','Orange wijn','Dessertwijn','Versterkte wijn','Alcoholvrij','Overig'];
 const typeLabel=t=>t==='Wit'?'Wit (droog)':t;
 const flagFilters=['Wijnkast','Opnieuw kopen','Op voorraad','Niet op voorraad'];
@@ -438,14 +438,14 @@ function aiRender(result,snapshot,draftId){
  }
  $('aiSourcePanel').hidden=!sources.children.length;
  const trusted=result.match==='confirmed'&&sources.children.length>0;
- $('aiStatus').textContent=result.match==='not_found'?'Geen betrouwbare match gevonden.':trusted?'Controleer de gevonden wijngegevens.':sources.children.length?'De overeenkomst is onzeker. Selecteer alleen gegevens die je zelf hebt gecontroleerd.':'Geen webbronnen ontvangen. Controleer alle suggesties zelf.';
+ $('aiStatus').textContent=result.match==='not_found'?'Geen betrouwbare match gevonden.':trusted?'Controleer de gevonden wijngegevens.':sources.children.length?'De overeenkomst is onzeker. Lege velden zijn alvast aangevinkt; controleer de voorstellen en vink onjuiste gegevens uit.':'Geen webbronnen ontvangen. Lege velden zijn alvast aangevinkt; controleer de voorstellen en vink onjuiste gegevens uit.';
  const rows=$('aiRows');rows.replaceChildren();
  for(const [key,label] of Object.entries(aiFields)){
   const current=snapshot[key],proposed=aiFieldValue(key,result.suggestions[key]);
   const same=proposed===current,usable=result.match!=='not_found'&&!!proposed&&!same;
   const row=e('div','ai-row'),head=e('label','ai-row-label'),check=e('input');
   check.type='checkbox';check.dataset.field=key;check.disabled=!usable;
-  check.checked=usable&&trusted&&!current;
+  check.checked=usable&&!current;
   if(usable)aiContext.values[key]=proposed;
   head.append(check,e('strong','',label));row.append(head);
   const pair=e('div','ai-compare'),left=e('div','ai-value'),right=e('div','ai-value');
