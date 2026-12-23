@@ -18,3 +18,20 @@
 
 
 .label-camera-preview{background:#32262b;border-radius:12px;overflow:hidden;display:grid;place-items:center;min-height:180px;max-height:58dvh}.label-camera-preview video{display:block;width:100%;max-height:58dvh;object-fit:contain}#draftStatus{margin:8px 0 0}#discardDraft{min-height:44px}
+
+/* Review AI proposals before changing any form fields. */
+.ai-editor-panel{margin:.75rem 0}.ai-editor-panel p{margin:.35rem 0;font-size:.81rem}
+.ai-rows{display:grid;gap:.65rem;margin:.75rem 0}
+.ai-row{border:1px solid var(--border);border-radius:12px;padding:.7rem;min-width:0}
+.ai-row-label{display:flex;align-items:center;gap:.65rem;margin:0 0 .45rem!important;font-weight:600}
+.ai-row-label input{width:1.2rem;height:1.2rem;margin:0;accent-color:var(--wine);flex:none}
+.ai-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.ai-value{display:flex;flex-direction:column;gap:.2rem;overflow-wrap:anywhere;background:#f8f4f3;padding:.55rem;border-radius:8px;font-size:.93rem}
+.ai-value small{color:var(--muted);font-size:.77rem}
+.ai-value:last-child{background:#f1ecef}
+.ai-sources{padding-inline-start:1.25rem;overflow-wrap:anywhere;font-size:.86rem}
+.ai-sources li{margin:.45rem 0}
+.ai-sources a{color:var(--wine)}
+.ai-actions{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap;margin-top:.85rem}
+.ai-actions .primary{flex:1}
+#aiReview{width:min(100% - 1.5rem,560px)}

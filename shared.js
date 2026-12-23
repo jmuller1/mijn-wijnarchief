@@ -27,8 +27,8 @@ const Shared=(()=>{
  function read(){return (allowed()?overlay():state.base).map(w=>({...w,photo:blob(w.photo),_wire:w}))}
  const equal=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
  async function dataOf(w){const obj={};for(const k of keys)obj[k]=k==='photo'?await wirePhoto(w.photo):w[k]??(k==='barcode'?'':null);return obj}
- async function request(path,body,token){
-  const res=await fetch(api+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(30000)});
+ async function request(path,body,token,timeout=30000){
+  const res=await fetch(api+path,{method:body===undefined?'GET':'POST',headers:{...(body===undefined?{}:{'Content-Type':'application/json'}),...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(timeout)});
   let payload;try{payload=await res.json()}catch{throw Error('Ongeldig antwoord van Hetzner.')}
   if(!res.ok){const e=Error(typeof payload.detail==='string'?payload.detail:'Serverfout '+res.status);e.code=res.status;throw e}return payload
  }
@@ -81,10 +81,22 @@ const Shared=(()=>{
    status=state.queue.length&&!allowed()?'Wijngegevens bijgewerkt · log in om wijzigingen te versturen':state.conflicts.length?'Controleer geweigerde wijzigingen':'Gesynchroniseerd';
   });await redraw()}catch(err){status='Niet gesynchroniseerd: '+err.message;await redraw()}finally{syncing=false;paint()}
  }
+ async function aiLookup(fields,photo){
+  if(!navigator.onLine)throw Error('AI werkt alleen met internet. Je kunt de wijn wel offline bewerken.');
+  const token=await exclusive(async()=>{await load();if(!enabled||!allowed())throw Error('Voer eerst de beheerderscode in.');return state.token});
+  try{return await request('/ai/lookup',{fields,photo:await wirePhoto(photo)},token,65000)}
+  catch(err){
+   if(err.code===401)throw Error('Voer de beheerderscode opnieuw in voordat je AI gebruikt.');
+   if(err.code===404)throw Error('De AI-update is nog niet geïnstalleerd op Hetzner.');
+   if(err.name==='TimeoutError'||err.name==='AbortError')throw Error('AI reageert niet op tijd. Probeer het later opnieuw.');
+   if(err instanceof TypeError)throw Error('Geen verbinding met Hetzner.');
+   throw err;
+  }
+ }
  async function login(password){await exclusive(async()=>{await load();const res=await request('/login',{password});state.token=res.token;state.expires=res.expires;await save()});await redraw();void sync()}
  async function logout(){await exclusive(async()=>{await load();if(state.queue.length)throw Error('Synchroniseer eerst de openstaande wijzigingen.');if(state.token)await request('/logout',{},state.token);state.token=null;state.expires=0;await save()});await redraw()}
  async function start(){if(!enabled)return;await load();paint();window.addEventListener('online',sync);window.addEventListener('focus',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(()=>{if(!document.hidden)sync()},60000);void sync()}
  function downloadConflicts(){const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify(state.conflicts,null,2)],{type:'application/json'}));a.href=url;a.download='wijnarchief-geweigerde-mutaties.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
  async function clearConflicts(){if(!confirm('Geweigerde wijzigingen wissen? Download ze zo nodig eerst.'))return;await exclusive(async()=>{await load();state.conflicts=[];await save()});paint()}
- return {api,enabled,allowed,read,write,createMany,delta,remove,sync,start,login,logout,paint,downloadConflicts,clearConflicts};
+ return {api,enabled,allowed,aiLookup,read,write,createMany,delta,remove,sync,start,login,logout,paint,downloadConflicts,clearConflicts};
 })();
